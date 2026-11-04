@@ -7,7 +7,7 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 
 ---
 
-## index.html (888 linhas)
+## index.html (1038 linhas; os números de linha das tabelas HTML/JS abaixo estão aproximados — use as funções como referência)
 
 ### CSS (L9–L509)
 
@@ -31,7 +31,7 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 | Elemento | Linhas | IDs relevantes |
 |---|---|---|
 | Header | L515–L524 | — |
-| **Card 1** — Seleção | L526–L558 | `card-select`, `app-select`, `version-select`, `btn-gerar`, `spinner-versoes`, `spinner-gerar`, `alert-select` |
+| **Card 1** — Seleção | L526–L561 | `card-select`, `app-select`, `version-select`, `btn-gerar` ("Carregar release notes"), `spinner-versoes`, `spinner-gerar`, `alert-select` |
 | Opções de app (ClickUp lists) | L537–L539 | values: `901318416890` (Naja Core), `901318321791` (C#), `901318416922` (Web) |
 | **Card 2** — Editor | L561–L618 | `card-editor`, `version-label`, `char-count`, `btn-publicar`, `spinner-publicar`, `alert-editor` |
 | Abas do editor | L574–L577 | tab "Texto do release notes" / "Encaminhamentos para Clientes" |
@@ -41,27 +41,71 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 | **Card 3** — Confirmação | L620–L638 | `card-confirm`, `alert-publicacao`, `alert-icon`, `alert-msg` |
 | Status integrações | L630–L632 | `status-supabase`, `status-movidesk` (ClickUp), `status-gchat` |
 
-### JavaScript (L640–L987)
+### JavaScript (L643–L1007)
 
 | Função / Constante | Linhas | O que faz |
 |---|---|---|
-| `WEBHOOK_VERSOES` | L641 | URL do webhook para buscar versões por `list_id` |
-| `WEBHOOK_GERAR` | L642 | URL do webhook para gerar o release notes |
-| `WEBHOOK_PUBLICAR` | L643 | URL do webhook para publicar |
-| `onAppChange()` | L647–L689 | Carrega versões no select ao trocar aplicação; chama `WEBHOOK_VERSOES` |
-| `trocarAba(aba, event)` | L690–L696 | Alterna entre as abas do editor |
-| `gerarReleaseNotes()` | L697–L736 | Chama `WEBHOOK_GERAR`, preenche editor e preview; chama `gerarEncaminhamentos()` |
-| `gerarEncaminhamentos(tasks, version)` | L737–L782 | Monta painel de encaminhamentos por cliente/módulo |
-| `publicar()` | L783–L842 | Chama `WEBHOOK_PUBLICAR`; envia `content` (HTML para Supabase) e `text` (plain text para ClickUp); atualiza status indicators |
-| `setStatus(id, state, label)` | L842–L847 | Atualiza visual do status (ok/fail/loading) |
-| `escapeHtml(str)` | L848–L854 | Escapa caracteres HTML especiais |
-| `applyInlineFormat(str)` | L855–L861 | Formata negrito/itálico markdown inline |
-| `textToHtml(text)` | L862–L909 | Converte texto plain (markdown-like) em HTML para o iframe |
-| `syncPreview()` | L910–L933 | Renderiza conteúdo do editor no iframe |
-| `setViewMode(mode)` | L934–L954 | Alterna entre visualização preview e código |
-| `updateCount()` | L955–L959 | Atualiza contador de caracteres |
-| `mostrarAlerta(id, tipo, msg)` | L960–L966 | Exibe alerta (success/warning/error) |
-| `resetar()` | L967–L987 | Limpa tudo e volta ao estado inicial |
+| `WEBHOOK_VERSOES` | L644 | URL do webhook para buscar versões por `list_id` |
+| `WEBHOOK_GERAR` | L645 | URL do webhook para gerar o release notes |
+| `WEBHOOK_RASCUNHO` | junto às constantes | URL do webhook `salvar-rascunho-release-notes` |
+| `WEBHOOK_IMAGEM` | junto às constantes | URL do webhook `upload-imagem-release-notes` |
+| `WEBHOOK_PUBLICAR` | L646 | URL do webhook para publicar |
+| `onAppChange()` | L650–L696 | Carrega versões no select ao trocar aplicação; chama `WEBHOOK_VERSOES` |
+| `trocarAba(aba, event)` | L697–L702 | Alterna entre as abas do editor |
+| `gerarReleaseNotes(force)` | L703–L754 | Chama `WEBHOOK_GERAR` com `{task_id, version, force}`. `force=false` (btn-gerar, card 1): n8n devolve o texto já salvo na descrição da lista (`existing: true`) ou gera um novo. `force=true` (`btn-forcar` "Gerar novo texto", no `action-row` do card 2, pede confirmação se o editor tem texto): sempre gera novo. Preenche editor/preview; chama `gerarEncaminhamentos()` |
+| `gerarEncaminhamentos(tasks, version)` | L755–L800 | Monta painel de encaminhamentos por cliente/módulo |
+| `publicar()` | L801–L860 | Chama `WEBHOOK_PUBLICAR`; envia `content` (HTML para Supabase) e `text` (plain text para ClickUp); atualiza status indicators |
+| `salvarRascunho()` | ver `index.html` (antes de `setStatus`) | Botão `btn-rascunho` (card 2): POST em `WEBHOOK_RASCUNHO` `{task_id, version, text}`; grava só na descrição da list do ClickUp, sem Supabase/GChat |
+| `inserirImagens(files)` / `inserirNoEditor(trecho)` | antes de `setStatus` | Upload de imagens (botão `btn-imagem`, Ctrl+V no documento, drag-and-drop em `#tab-rn`) para `WEBHOOK_IMAGEM` (FormData, campo `file`, resposta `{url}`); insere `![alt](url)` no cursor. Limite 5 MB; png/jpeg/gif/webp |
+| `setStatus(id, state, label)` | L861–L866 | Atualiza visual do status (ok/fail/loading) |
+| `escapeHtml(str)` | L867–L873 | Escapa caracteres HTML especiais |
+| `applyInlineFormat(str)` | L874–L880 | Formata negrito/itálico markdown inline |
+| `textToHtml(text)` (também converte linha `![alt](https://...)` em `<img>`) | L881–L928 | Converte texto plain (markdown-like) em HTML para o iframe |
+| `syncPreview()` | L929–L952 | Renderiza conteúdo do editor no iframe |
+| `setViewMode(mode)` | L953–L973 | Alterna entre visualização preview e código |
+| `updateCount()` | L974–L978 | Atualiza contador de caracteres |
+| `mostrarAlerta(id, tipo, msg)` | L979–L985 | Exibe alerta (success/warning/error) |
+| `resetar()` | L986–L1006 | Limpa tudo e volta ao estado inicial |
+
+---
+
+## Contrato do webhook `gerar-release-notes` (n8n — precisa ser ajustado na instância)
+
+Request: `{ task_id, version, force }`. Resposta esperada: `{ content, tasks, existing }`.
+- `force=false`: o n8n deve ler a descrição da list no ClickUp; se tiver texto, retornar `content` = texto salvo, `existing: true` (e `tasks` para os encaminhamentos). Se vazia, gerar normalmente (`existing: false`).
+- `force=true`: ignorar a descrição e sempre gerar.
+
+---
+
+## Workflow n8n — Gerar release notes (`DEV - Gerar release notes.json`, local, ignorado pelo git)
+
+```
+Receber Solicitação ─► Buscar Tasks no Clickup ─► Formatar Dados e Prompt ─► Buscar Lista no Clickup ─► Já existe texto salvo?
+                                                                                  ├─[true]─► Montar Resposta Texto Salvo ─► Retornar Resultado
+                                                                                  └─[false]─► Claude — Gerar Release Notes ─► Extrair Texto Gerado ─► Retornar Resultado
+                                                                                                         └─► Preparar Payload de Log ─► Registrar Uso de Tokens
+```
+
+- `Buscar Lista no Clickup`: GET `/list/{task_id}`; `content` = descrição da list (continueOnFail).
+- `Já existe texto salvo?`: true se `body.force !== true` e `content` não vazio.
+- O nó Claude lê o body de `$('Formatar Dados e Prompt')` (não mais de `$json`).
+
+---
+
+## Workflow n8n — Salvar rascunho (`DEV - Salvar Rascunho Release Notes.json`, local, ignorado pelo git)
+
+```
+Receber Rascunho (POST /salvar-rascunho-release-notes) ─► Atualizar Descrição no ClickUp (PUT /list/{task_id}, content = body.text) ─► Preparar Resposta ({clickup: bool}) ─► Retornar Confirmação (CORS)
+```
+
+---
+
+## Workflow n8n — Upload de imagem (`DEV - Upload Imagem Release Notes.json`, local, ignorado pelo git)
+
+```
+Receber Imagem (POST /upload-imagem-release-notes, multipart `file`) ─► Gerar Nome do Arquivo ─► Enviar para Supabase Storage (bucket `release-notes-images`) ─► Montar URL Pública ─► Retornar URL ({url})
+```
+Requer substituir `SEU_PROJETO` pelo ref do projeto Supabase (2 nós) e criar o bucket público `release-notes-images`.
 
 ---
 
@@ -116,5 +160,5 @@ Indique o que quer mudar e onde. Exemplos:
 
 - "alterar cor de destaque" → CSS Variables, `index.html:L11`
 - "adicionar nova aplicação no select" → `index.html:L537–L539`
-- "mudar URL do webhook de publicar" → `index.html:L643`
-- "mudar comportamento do botão publicar" → `index.html:L783–L842` (função `publicar()`)
+- "mudar URL do webhook de publicar" → `index.html:L646`
+- "mudar comportamento do botão publicar" → `index.html:L801–L860` (função `publicar()`)

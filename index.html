@@ -329,8 +329,11 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 10px;
   margin-bottom: 10px;
 }
+
+.btn-img { padding: 6px 12px; font-size: .78rem; margin-right: auto; }
 
 .view-toggle {
   display: flex;
@@ -551,7 +554,7 @@ textarea:focus {
       </div>
       <button class="btn btn-primary" id="btn-gerar" disabled onclick="gerarReleaseNotes()">
         <span class="spinner" id="spinner-gerar"></span>
-        <span class="btn-label">Gerar release notes</span>
+        <span class="btn-label">Carregar release notes</span>
       </button>
     </div>
     <div id="alert-select" class="hidden"></div>
@@ -588,6 +591,11 @@ textarea:focus {
             Editar Texto
           </button>
         </div>
+        <button class="btn btn-secondary btn-img" id="btn-imagem" type="button" onclick="document.getElementById('img-input').click()" title="Insere uma imagem na posição do cursor (também aceita Ctrl+V e arrastar e soltar)">
+          <span class="spinner" id="spinner-imagem"></span>
+          <span class="btn-label">Inserir imagem</span>
+        </button>
+        <input type="file" id="img-input" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp" multiple onchange="inserirImagens(this.files); this.value='';">
       </div>
 
       <!-- Preview renderizado -->
@@ -603,6 +611,14 @@ textarea:focus {
         <button class="btn btn-success" id="btn-publicar" onclick="publicar()">
           <span class="spinner" id="spinner-publicar"></span>
           <span class="btn-label">Confirmar e publicar</span>
+        </button>
+        <button class="btn btn-secondary" id="btn-rascunho" onclick="salvarRascunho()" title="Salva o texto na descrição da lista do ClickUp, sem publicar">
+          <span class="spinner" id="spinner-rascunho"></span>
+          <span class="btn-label">Salvar rascunho</span>
+        </button>
+        <button class="btn btn-secondary" id="btn-forcar" onclick="gerarReleaseNotes(true)" title="Ignora o texto salvo na descrição da lista e gera um novo">
+          <span class="spinner" id="spinner-forcar"></span>
+          <span class="btn-label">Gerar novo texto</span>
         </button>
         <button class="btn btn-secondary" onclick="resetar()">Cancelar</button>
       </div>
@@ -640,7 +656,9 @@ textarea:focus {
 <script>
 const WEBHOOK_VERSOES  = 'https://najabot.app.n8n.cloud/webhook/buscar-versoes';
 const WEBHOOK_GERAR    = 'https://najabot.app.n8n.cloud/webhook/gerar-release-notes';
+const WEBHOOK_IMAGEM   = 'https://najabot.app.n8n.cloud/webhook/upload-imagem-release-notes';
 const WEBHOOK_PUBLICAR = 'https://najabot.app.n8n.cloud/webhook/publicar-release-notes';
+const WEBHOOK_RASCUNHO = 'https://najabot.app.n8n.cloud/webhook/salvar-rascunho-release-notes';
 
 let tasksData = [];
 
@@ -694,27 +712,36 @@ function trocarAba(aba, event) {
   event.target.classList.add('active');
 }
 
-async function gerarReleaseNotes() {
+// force=false: usa o texto já salvo na descrição da lista (se existir); senão gera.
+// force=true: ignora o texto salvo e força a geração de um novo.
+async function gerarReleaseNotes(force) {
+  force = force === true;
+  if (force && document.getElementById('editor').value.trim() &&
+      !confirm('Gerar um novo texto vai substituir o conteúdo atual do editor. Continuar?')) return;
   const sel     = document.getElementById('version-select');
   const taskId  = sel.value;
   const version = sel.options[sel.selectedIndex].dataset.name;
   if (!taskId) return;
 
-  const btn = document.getElementById('btn-gerar');
-  btn.classList.add('loading');
+  const btn      = document.getElementById('btn-gerar');
+  const btnForce = document.getElementById('btn-forcar');
+  const btnAtivo = force ? btnForce : btn;
+  btnAtivo.classList.add('loading');
   btn.disabled = true;
+  btnForce.disabled = true;
   document.getElementById('alert-select').className = 'hidden';
 
   try {
     const res = await fetch(WEBHOOK_GERAR, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task_id: taskId, version })
+      body: JSON.stringify({ task_id: taskId, version, force })
     });
     const data    = await res.json();
     // O n8n retorna content (texto) e tasks (array de tarefas formatadas)
     const content = data.content || (Array.isArray(data) && data[0] && data[0].content) || '';
     tasksData = data.tasks || (Array.isArray(data) && data[0] && data[0].tasks) || [];
+    const existing = data.existing === true || (Array.isArray(data) && data[0] && data[0].existing === true);
     if (!content) throw new Error('Conteúdo vazio');
 
     document.getElementById('editor').value = content;
@@ -726,11 +753,15 @@ async function gerarReleaseNotes() {
     gerarEncaminhamentos(tasksData, version);
     document.getElementById('card-editor').classList.remove('hidden');
     document.getElementById('card-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (existing) {
+      mostrarAlerta('alert-select', 'warning', 'Texto carregado da descrição da versão ' + version + '. Use a ação "Gerar novo texto" caso queira um novo texto.');
+    }
   } catch(e) {
-    mostrarAlerta('alert-select', 'danger', 'Erro ao gerar o release notes. Tente novamente.');
+    mostrarAlerta('alert-select', 'danger', 'Erro ao carregar/gerar o release notes. Tente novamente.');
   } finally {
-    btn.classList.remove('loading');
+    btnAtivo.classList.remove('loading');
     btn.disabled = false;
+    btnForce.disabled = false;
   }
 }
 
@@ -840,6 +871,109 @@ async function publicar() {
   }
 }
 
+// Salva o texto do editor na descrição da list do ClickUp, sem publicar (Supabase/GChat não são acionados)
+async function salvarRascunho() {
+  const text = document.getElementById('editor').value.trim();
+  if (!text) return;
+  const label = document.getElementById('version-label');
+  const btn   = document.getElementById('btn-rascunho');
+  btn.classList.add('loading');
+  btn.disabled = true;
+  document.getElementById('alert-editor').className = 'hidden';
+
+  try {
+    const res = await fetch(WEBHOOK_RASCUNHO, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: label.dataset.taskId, version: label.textContent, text })
+    });
+    const data = await res.json();
+    if (!res.ok || data.clickup === false) throw new Error('Falha ao salvar');
+    mostrarAlerta('alert-editor', 'success', 'Rascunho salvo na descrição da lista do ClickUp. Nada foi publicado.');
+  } catch(e) {
+    mostrarAlerta('alert-editor', 'danger', 'Erro ao salvar o rascunho no ClickUp. Tente novamente.');
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+  }
+}
+
+// ── Imagens ──
+const IMG_TIPOS  = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const IMG_MAX_MB = 5;
+
+async function inserirImagens(files) {
+  const lista = Array.from(files || []);
+  if (!lista.length) return;
+  const btn = document.getElementById('btn-imagem');
+  btn.classList.add('loading');
+  btn.disabled = true;
+  document.getElementById('alert-editor').className = 'hidden';
+  const erros = [];
+
+  for (const file of lista) {
+    if (IMG_TIPOS.indexOf(file.type) === -1) { erros.push(file.name + ': formato não suportado'); continue; }
+    if (file.size > IMG_MAX_MB * 1024 * 1024) { erros.push(file.name + ': maior que ' + IMG_MAX_MB + ' MB'); continue; }
+    try {
+      const form = new FormData();
+      form.append('file', file, file.name || 'imagem.png');
+      const res  = await fetch(WEBHOOK_IMAGEM, { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok || !data.url) throw new Error('sem url');
+      const alt = (file.name || 'imagem').replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '');
+      inserirNoEditor('![' + alt + '](' + data.url + ')');
+    } catch(e) {
+      erros.push((file.name || 'imagem') + ': falha no upload');
+    }
+  }
+
+  if (erros.length) mostrarAlerta('alert-editor', 'danger', 'Não foi possível inserir: ' + erros.join('; '));
+  btn.classList.remove('loading');
+  btn.disabled = false;
+}
+
+// Insere o bloco na posição do cursor (se o editor de texto estiver visível) ou no final
+function inserirNoEditor(trecho) {
+  const ed = document.getElementById('editor');
+  const visivel = !ed.classList.contains('hidden');
+  const pos = visivel ? ed.selectionStart : ed.value.length;
+  const fim = visivel ? ed.selectionEnd   : ed.value.length;
+  const antes  = ed.value.slice(0, pos);
+  const depois = ed.value.slice(fim);
+  const pre  = antes && !antes.endsWith('\n\n') ? (antes.endsWith('\n') ? '\n' : '\n\n') : '';
+  const pos_ = depois && !depois.startsWith('\n') ? '\n\n' : '\n';
+  ed.value = antes + pre + trecho + pos_ + depois;
+  const cursor = (antes + pre + trecho + pos_).length;
+  ed.setSelectionRange(cursor, cursor);
+  updateCount();
+  syncPreview();
+}
+
+function imagensDe(lista) {
+  return Array.from(lista || []).filter(function(f) { return f.type && f.type.indexOf('image/') === 0; });
+}
+
+document.addEventListener('paste', function(e) {
+  if (document.getElementById('card-editor').classList.contains('hidden')) return;
+  const imgs = imagensDe(e.clipboardData && e.clipboardData.files);
+  if (!imgs.length) return;
+  e.preventDefault();
+  inserirImagens(imgs);
+});
+
+(function() {
+  const zona = document.getElementById('tab-rn');
+  zona.addEventListener('dragover', function(e) {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') !== -1) e.preventDefault();
+  });
+  zona.addEventListener('drop', function(e) {
+    const imgs = imagensDe(e.dataTransfer && e.dataTransfer.files);
+    if (!imgs.length) return;
+    e.preventDefault();
+    inserirImagens(imgs);
+  });
+})();
+
 function setStatus(id, state, label) {
   const el = document.getElementById(id);
   el.className = 'status-item ' + state;
@@ -872,8 +1006,12 @@ function textToHtml(text) {
     const h2 = raw.match(/^##\s+(.*)/);
     const h3 = raw.match(/^###\s+(.*)/);
     const li = raw.match(/^[-*•]\s+(.*)/);
+    const img = raw.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)$/);
 
-    if (h3) {
+    if (img) {
+      if (inList) { body += '</ul>\n'; inList = false; }
+      body += '<p><img src="' + escapeHtml(img[2]).replace(/"/g, '&quot;') + '" alt="' + escapeHtml(img[1]).replace(/"/g, '&quot;') + '"></p>\n';
+    } else if (h3) {
       if (inList) { body += '</ul>\n'; inList = false; }
       body += '<h3>' + applyInlineFormat(escapeHtml(h3[1])) + '</h3>\n';
     } else if (h2) {
@@ -905,6 +1043,7 @@ function textToHtml(text) {
     + 'li{margin-bottom:.35rem;font-size:.875rem;}'
     + 'p{margin:0 0 .75rem;font-size:.875rem;}'
     + 'strong{font-weight:600;}'
+    + 'img{max-width:100%;height:auto;border:1px solid #e2e2e8;border-radius:6px;margin:.25rem 0;}'
     + '</style></head><body>' + body + '</body></html>';
 }
 
