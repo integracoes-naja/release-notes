@@ -357,6 +357,7 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
   transition: all 0.15s;
 }
 
@@ -467,40 +468,43 @@ textarea:focus {
   pointer-events: none;
 }
 
-/* ── ENCAMINHAMENTOS ── */
-.client-section { margin-bottom: 1.5rem; }
-
-.client-header {
+/* ── ENCAMINHAMENTOS / COMUNICADO GOOGLE CHAT ── */
+.enc-hint {
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--accent);
-  padding: 8px 14px;
-  background: var(--accent-light);
-  border-radius: var(--radius-sm);
-  margin-bottom: 8px;
-  border: 1px solid rgba(20,70,160,0.12);
-}
-
-.module-header {
-  font-size: 11px;
-  font-weight: 600;
   color: var(--text-hint);
-  margin: 10px 0 5px 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+  margin: 0 auto 0 0;
+  line-height: 1.5;
 }
 
-.task-item-enc {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-muted);
-  padding: 6px 14px;
-  border-left: 2px solid var(--border-strong);
-  margin-left: 8px;
-  margin-bottom: 4px;
-  line-height: 1.55;
+.chat-preview-wrap {
+  min-height: 400px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 1.25rem;
+}
+
+.chat-bubble {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 18px;
+  max-width: 760px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.chat-bubble a { color: var(--accent); text-decoration: none; }
+.chat-bubble a:hover { text-decoration: underline; }
+.chat-bubble code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  background: var(--surface-2);
+  padding: 1px 4px;
+  border-radius: 4px;
 }
 
 .enc-empty {
@@ -576,7 +580,7 @@ textarea:focus {
 
     <div class="tabs">
       <button class="tab-btn active" onclick="trocarAba('rn', event)">Texto do release notes</button>
-      <button class="tab-btn" onclick="trocarAba('enc', event)">Encaminhamentos para Clientes</button>
+      <button class="tab-btn" onclick="trocarAba('enc', event)">Comunicado por cliente (Google Chat)</button>
     </div>
 
     <div class="tab-panel active" id="tab-rn">
@@ -606,6 +610,28 @@ textarea:focus {
 
       <!-- Editor de código -->
       <textarea id="editor" class="hidden" placeholder="O texto do release notes aparecerá aqui para edição..." oninput="updateCount(); syncPreview()"></textarea>
+    </div>
+
+    <div class="tab-panel" id="tab-enc">
+      <div class="preview-toolbar">
+        <p class="enc-hint">Mensagem enviada ao grupo do Google Chat ao publicar. Use <code>*negrito*</code>, <code>_itálico_</code> e <code>&lt;url|texto&gt;</code> para links.</p>
+        <div class="view-toggle">
+          <button class="toggle-btn active" id="btn-chat-preview" onclick="setChatViewMode('preview')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            Visualizar
+          </button>
+          <button class="toggle-btn" id="btn-chat-code" onclick="setChatViewMode('code')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            Editar Texto
+          </button>
+        </div>
+        <button class="btn btn-secondary btn-img" style="margin-right:0;" type="button" onclick="restaurarMensagemChat()" title="Descarta as edições e remonta a mensagem a partir das tarefas">Restaurar texto padrão</button>
+      </div>
+      <div id="chat-preview" class="chat-preview-wrap">
+        <div class="enc-empty">Carregue o release notes para ver a prévia do comunicado.</div>
+      </div>
+      <textarea id="chat-editor" class="hidden" placeholder="A mensagem do Google Chat aparecerá aqui para edição..." oninput="syncChatPreview()"></textarea>
+    </div>
 
       <div class="action-row">
         <button class="btn btn-success" id="btn-publicar" onclick="publicar()">
@@ -623,13 +649,6 @@ textarea:focus {
         <button class="btn btn-secondary" onclick="resetar()">Cancelar</button>
       </div>
       <div id="alert-editor" class="hidden"></div>
-    </div>
-
-    <div class="tab-panel" id="tab-enc">
-      <div id="enc-content" style="padding: 0.5rem 0;">
-        <div class="enc-empty">Gere o release notes para ver os encaminhamentos.</div>
-      </div>
-    </div>
   </div>
 
   <!-- Etapa 3 -->
@@ -765,55 +784,141 @@ async function gerarReleaseNotes(force) {
   }
 }
 
-function gerarEncaminhamentos(tasks, version) {
-  const container = document.getElementById('enc-content');
-  if (!tasks || tasks.length === 0) {
-    container.innerHTML = '<div class="enc-empty">Nenhuma tarefa encontrada.</div>';
-    return;
-  }
+// ── Comunicado do Google Chat ──
+// Monta a mensagem por cliente/módulo usando o texto de release notes de cada tarefa (campo texto_rn,
+// com fallback para o título).
+// Tarefas sem tag "c:" vão para o bloco "Liberações que envolvem todos os clientes".
+const BLOCO_TODOS = 'Liberações que envolvem todos os clientes';
 
+function textoRnTarefa(task) {
+  const base = (task.texto_rn || '').trim()
+    || (task.titulo || task.name || '').replace(/^bug\s*[-–:]\s*/i, '').trim();
+  // Remove marcação markdown que o Google Chat não entende e junta em uma linha
+  return base
+    .split('\n')
+    .map(function(l) { return l.replace(/^\s*(#+|[-*•])\s+/, '').replace(/\*\*(.+?)\*\*/g, '*$1*').trim(); })
+    .filter(Boolean)
+    .reduce(function(acc, l) { return !acc ? l : acc + (/[.!?;:]$/.test(acc) ? ' ' : '; ') + l; }, '');
+}
+
+function classificacaoTarefa(task) {
+  return (task.classificacao || '').toUpperCase() === 'BUG' ? 'BUG' : 'MELHORIA';
+}
+
+function montarMensagemChat(tasks, version) {
+  tasks = tasks || [];
   const mapa = {};
   tasks.forEach(function(task) {
-    const tags        = task.tags || [];
-    const clienteTags = tags.filter(function(t) { return t.name && t.name.toLowerCase().startsWith('c:'); });
+    const clienteTags = (task.tags || []).filter(function(t) { return t.name && t.name.toLowerCase().startsWith('c:'); });
     const clientes    = clienteTags.length > 0
       ? clienteTags.map(function(t) { return t.name.substring(2).trim().toUpperCase(); })
-      : ['[TODOS]'];
+      : [BLOCO_TODOS];
     const modulo = task.modulo || 'Geral';
-    const titulo = task.titulo || '';
+    const item   = textoRnTarefa(task);
     clientes.forEach(function(cliente) {
       if (!mapa[cliente]) mapa[cliente] = {};
-      if (!mapa[cliente][modulo]) mapa[cliente][modulo] = [];
-      mapa[cliente][modulo].push(titulo);
+      if (!mapa[cliente][modulo]) mapa[cliente][modulo] = { BUG: [], MELHORIA: [] };
+      mapa[cliente][modulo][classificacaoTarefa(task)].push(item);
     });
   });
 
+  // Clientes em ordem alfabética; o bloco de todos os clientes fica por último
   const clientesOrdenados = Object.keys(mapa).sort(function(a, b) {
-    if (a === '[TODOS]') return 1;
-    if (b === '[TODOS]') return -1;
-    return a.localeCompare(b);
+    if (a === BLOCO_TODOS) return 1;
+    if (b === BLOCO_TODOS) return -1;
+    return a.localeCompare(b, 'pt-BR');
   });
 
-  let html = '';
+  const totalBugs      = tasks.filter(function(t) { return classificacaoTarefa(t) === 'BUG'; }).length;
+  const totalMelhorias = tasks.length - totalBugs;
+  function plural(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+
+  let texto = '*Release Notes ' + version + '*\n';
+  texto += 'Data de liberação: ' + new Date().toLocaleDateString('pt-BR') + '\n';
+  const resumo = [];
+  if (totalMelhorias > 0) resumo.push(plural(totalMelhorias, 'melhoria', 'melhorias'));
+  if (totalBugs > 0)      resumo.push(plural(totalBugs, 'correção', 'correções'));
+  if (resumo.length) texto += 'Resumo: ' + resumo.join(' e ') + '.\n';
+
+  if (!clientesOrdenados.length) {
+    texto += '\nNenhuma tarefa marcada para o release notes nesta versão.';
+    return texto;
+  }
+  texto += '\nSegue o encaminhamento das liberações desta versão por cliente.';
+
   clientesOrdenados.forEach(function(cliente) {
-    html += '<div class="client-section">';
-    html += '<div class="client-header">' + cliente + '</div>';
+    texto += '\n\n*' + cliente + '*\n';
     const modulos = mapa[cliente];
-    Object.keys(modulos).sort().forEach(function(modulo) {
-      html += '<div class="module-header">' + modulo + '</div>';
-      modulos[modulo].forEach(function(titulo) {
-        html += '<div class="task-item-enc">• ' + titulo + '</div>';
-      });
+    Object.keys(modulos).sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); }).forEach(function(modulo) {
+      const m = modulos[modulo];
+      // Módulo em itálico + linha em branco; Melhorias sempre antes de Correções
+      texto += '\n_' + modulo + '_\n\n';
+      if (m.MELHORIA.length) {
+        texto += '🟢 *Melhorias:*\n';
+        m.MELHORIA.forEach(function(t) { texto += '• ' + t + '\n'; });
+      }
+      if (m.BUG.length) {
+        if (m.MELHORIA.length) texto += '\n';
+        texto += '🔴 *Correções:*\n';
+        m.BUG.forEach(function(t) { texto += '• ' + t + '\n'; });
+      }
     });
-    html += '</div>';
   });
+  texto = texto.replace(/\n+$/, '');
+  return texto;
+}
 
-  container.innerHTML = html;
+function gerarEncaminhamentos(tasks, version) {
+  document.getElementById('chat-editor').value = montarMensagemChat(tasks, version);
+  syncChatPreview();
+}
+
+function restaurarMensagemChat() {
+  const ed = document.getElementById('chat-editor');
+  if (ed.value.trim() && !confirm('Descartar as edições do comunicado e remontar a partir das tarefas?')) return;
+  gerarEncaminhamentos(tasksData, document.getElementById('version-label').textContent);
+}
+
+// Renderiza a formatação do Google Chat: *negrito*, _itálico_, ~tachado~, `código` e <url|texto>
+function chatToHtml(text) {
+  let html = escapeHtml(text);
+  html = html.replace(/&lt;(https?:\/\/[^|\s]+?)\|([^\n]*?)&gt;/g, function(_, url, label) {
+    return '<a href="' + url.replace(/"/g, '&quot;') + '" target="_blank" rel="noopener">' + label + '</a>';
+  });
+  html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  html = html.replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,:;!?])/gm, '$1<strong>$2</strong>');
+  html = html.replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,:;!?])/gm, '$1<em>$2</em>');
+  html = html.replace(/(^|[\s(])~([^~\n]+)~(?=$|[\s).,:;!?])/gm, '$1<s>$2</s>');
+  return html;
+}
+
+function syncChatPreview() {
+  const text = document.getElementById('chat-editor').value;
+  const wrap = document.getElementById('chat-preview');
+  wrap.innerHTML = text.trim()
+    ? '<div class="chat-bubble">' + chatToHtml(text) + '</div>'
+    : '<div class="enc-empty">O comunicado está vazio. Use "Restaurar texto padrão" para remontá-lo.</div>';
+}
+
+function setChatViewMode(mode) {
+  const preview = document.getElementById('chat-preview');
+  const editor  = document.getElementById('chat-editor');
+  const prev    = mode === 'preview';
+  preview.style.display = prev ? '' : 'none';
+  editor.classList.toggle('hidden', prev);
+  document.getElementById('btn-chat-preview').classList.toggle('active', prev);
+  document.getElementById('btn-chat-code').classList.toggle('active', !prev);
+  if (prev) syncChatPreview(); else editor.focus();
 }
 
 async function publicar() {
   const rawText = document.getElementById('editor').value.trim();
   if (!rawText) return;
+  const mensagemChat = document.getElementById('chat-editor').value.trim();
+  if (!mensagemChat) {
+    mostrarAlerta('alert-editor', 'danger', 'O comunicado do Google Chat está vazio. Revise a aba "Comunicado por cliente (Google Chat)" antes de publicar.');
+    return;
+  }
   const content = textToHtml(rawText);
   const version = document.getElementById('version-label').textContent;
 
@@ -845,7 +950,8 @@ async function publicar() {
         content,
         text: rawText,
         task_id: document.getElementById('version-label').dataset.taskId,
-        tasks: tasksData
+        tasks: tasksData,
+        mensagem_gchat: mensagemChat
       })
     });
     const data = await res.json();
@@ -1115,6 +1221,8 @@ function resetar() {
   document.getElementById('preview-placeholder').style.display = '';
   // Volta para modo preview
   setViewMode('preview');
+  document.getElementById('chat-editor').value = '';
+  setChatViewMode('preview');
   document.getElementById('app-select').value = '';
   document.getElementById('version-select').value = '';
   document.getElementById('version-select').disabled = true;

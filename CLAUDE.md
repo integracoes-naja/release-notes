@@ -7,7 +7,7 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 
 ---
 
-## index.html (1038 linhas; os números de linha das tabelas HTML/JS abaixo estão aproximados — use as funções como referência)
+## index.html (1237 linhas; os números de linha das tabelas HTML/JS abaixo estão aproximados — use as funções como referência)
 
 ### CSS (L9–L509)
 
@@ -24,7 +24,7 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 | Alerts | L399–L415 | `.alert`, `.alert-success`, `.alert-error`, `.alert-warning` |
 | Status Grid | L416–L439 | `.status-grid`, `.status-item`, `.status-dot` (estados: ok/fail/loading) |
 | Misc | L440–L466 | `.divider`, `.action-row`, `.char-count`, `.spinner-inline` |
-| Encaminhamentos | L467–L509 | `.enc-empty`, `.enc-cliente`, `.enc-modulo`, `.enc-item` |
+| Comunicado Google Chat | após Misc | `.enc-hint`, `.chat-preview-wrap`, `.chat-bubble` (prévia estilo chat), `.enc-empty` |
 
 ### HTML (L512–L639)
 
@@ -34,10 +34,11 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 | **Card 1** — Seleção | L526–L561 | `card-select`, `app-select`, `version-select`, `btn-gerar` ("Carregar release notes"), `spinner-versoes`, `spinner-gerar`, `alert-select` |
 | Opções de app (ClickUp lists) | L537–L539 | values: `901318416890` (Naja Core), `901318321791` (C#), `901318416922` (Web) |
 | **Card 2** — Editor | L561–L618 | `card-editor`, `version-label`, `char-count`, `btn-publicar`, `spinner-publicar`, `alert-editor` |
-| Abas do editor | L574–L577 | tab "Texto do release notes" / "Encaminhamentos para Clientes" |
+| Abas do editor | L574–L577 | tab "Texto do release notes" / "Comunicado por cliente (Google Chat)" |
 | Preview iframe | L594–L597 | `html-preview`, `preview-placeholder`, `preview-frame` |
 | Textarea (editor) | L600 | `editor` |
-| Painel encaminhamentos | L612–L617 | `tab-enc`, `enc-content` |
+| Painel comunicado GChat | após `tab-rn` | `tab-enc`, toggle `btn-chat-preview`/`btn-chat-code`, botão "Restaurar texto padrão", `chat-preview`, textarea `chat-editor` |
+| Ações do card 2 | após os dois `tab-panel` (visíveis nas duas abas) | `action-row` (`btn-publicar`, `btn-rascunho`, `btn-forcar`, Cancelar), `alert-editor` |
 | **Card 3** — Confirmação | L620–L638 | `card-confirm`, `alert-publicacao`, `alert-icon`, `alert-msg` |
 | Status integrações | L630–L632 | `status-supabase`, `status-movidesk` (ClickUp), `status-gchat` |
 
@@ -53,8 +54,11 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 | `onAppChange()` | L650–L696 | Carrega versões no select ao trocar aplicação; chama `WEBHOOK_VERSOES` |
 | `trocarAba(aba, event)` | L697–L702 | Alterna entre as abas do editor |
 | `gerarReleaseNotes(force)` | L703–L754 | Chama `WEBHOOK_GERAR` com `{task_id, version, force}`. `force=false` (btn-gerar, card 1): n8n devolve o texto já salvo na descrição da lista (`existing: true`) ou gera um novo. `force=true` (`btn-forcar` "Gerar novo texto", no `action-row` do card 2, pede confirmação se o editor tem texto): sempre gera novo. Preenche editor/preview; chama `gerarEncaminhamentos()` |
-| `gerarEncaminhamentos(tasks, version)` | L755–L800 | Monta painel de encaminhamentos por cliente/módulo |
-| `publicar()` | L801–L860 | Chama `WEBHOOK_PUBLICAR`; envia `content` (HTML para Supabase) e `text` (plain text para ClickUp); atualiza status indicators |
+| `montarMensagemChat(tasks, version)` + helpers `textoRnTarefa`, `classificacaoTarefa`, const `BLOCO_TODOS` | após `gerarReleaseNotes` | Monta a mensagem do Google Chat em formato sóbrio (sem linhas divisórias; emojis só em 🟢 Melhorias / 🔴 Correções): cabeçalho `*Release Notes X*`, data, resumo; depois `*CLIENTE*` (tag `c:`) → `_Módulo_` + linha em branco → `🟢 *Melhorias:*` (sempre primeiro) / `🔴 *Correções:*` → itens `•`. Cada item = `texto_rn` da tarefa (fallback: título), sem link. Tarefas sem tag `c:` vão no bloco "Liberações que envolvem todos os clientes", que aparece por último |
+| `gerarEncaminhamentos(tasks, version)` | idem | Preenche `chat-editor` com `montarMensagemChat` e atualiza a prévia |
+| `restaurarMensagemChat()` | idem | Descarta edições (com confirmação) e remonta a mensagem |
+| `chatToHtml(text)` / `syncChatPreview()` / `setChatViewMode(mode)` | idem | Prévia com a formatação do GChat (`*negrito*`, `_itálico_`, `~tachado~`, código, links `<url\|texto>`) e alternância prévia/edição |
+| `publicar()` | L801–L860 | Chama `WEBHOOK_PUBLICAR`; envia `content` (HTML para Supabase), `text` (plain text para ClickUp) e `mensagem_gchat` (texto do `chat-editor`); bloqueia se o comunicado estiver vazio; atualiza status indicators |
 | `salvarRascunho()` | ver `index.html` (antes de `setStatus`) | Botão `btn-rascunho` (card 2): POST em `WEBHOOK_RASCUNHO` `{task_id, version, text}`; grava só na descrição da list do ClickUp, sem Supabase/GChat |
 | `inserirImagens(files)` / `inserirNoEditor(trecho)` | antes de `setStatus` | Upload de imagens (botão `btn-imagem`, Ctrl+V no documento, drag-and-drop em `#tab-rn`) para `WEBHOOK_IMAGEM` (FormData, campo `file`, resposta `{url}`); insere `![alt](url)` no cursor. Limite 5 MB; png/jpeg/gif/webp |
 | `setStatus(id, state, label)` | L861–L866 | Atualiza visual do status (ok/fail/loading) |
@@ -89,6 +93,8 @@ Receber Solicitação ─► Buscar Tasks no Clickup ─► Formatar Dados e Pro
 - `Buscar Lista no Clickup`: GET `/list/{task_id}`; `content` = descrição da list (continueOnFail).
 - `Já existe texto salvo?`: true se `body.force !== true` e `content` não vazio.
 - O nó Claude lê o body de `$('Formatar Dados e Prompt')` (não mais de `$json`).
+- `Formatar Dados e Prompt` devolve em cada task: `id`, `url` (link ClickUp), `titulo`, `classificacao`, `modulo`, `plataforma`, `texto_rn`, `descricao`, `tags` — o frontend usa `texto_rn` no comunicado do GChat (`url` não é usado atualmente).
+- Modelo: `claude-haiku-5-5` (const `modelo` em `Formatar Dados e Prompt`), `max_tokens: 16000`. Haiku 5.5 tem thinking adaptativo ligado por padrão, então `Extrair Texto Gerado` concatena só os blocos `type === 'text'` (não usa `content[0]`) e lança erro se `stop_reason` for `refusal` ou `max_tokens`.
 
 ---
 
@@ -118,15 +124,14 @@ Os arquivos JSON dos workflows não estão no repositório. A documentação aba
 | Nó | Tipo | O que faz |
 |---|---|---|
 | `Receber Publicação` | Webhook POST | Recebe payload em `/publicar-release-notes` |
-| `Montar Mensagem Google Chat` | Code | **Primeiro nó a executar.** Monta texto com resumo por cliente/módulo a partir de `tasks` |
+| `Montar Mensagem Google Chat` | Code | **Primeiro nó a executar.** Se `body.mensagem_gchat` vier preenchido (texto revisado no app), usa-o como está; senão (fallback) monta o resumo por cliente/módulo a partir de `tasks` |
 | `Verificar Release Existente` | Supabase getAll | Busca em `release_notes` pelo campo `version` |
 | `Release já existe?` | IF | Verifica se `$json.id` existe (true = atualizar, false = criar) |
 | `Atualizar Release` | Supabase update | Atualiza `content` (HTML) e `published_at` pelo `id` |
 | `Criar Release` | Supabase insert | Insere `version`, `title`, `content` (HTML) |
 | `Atualizar Descrição no ClickUp Atualizar` | HTTP PUT | PUT `/list/{task_id}`; campo `content` = `body.text` (plain text) |
 | `Atualizar Descrição no ClickUp Criar` | HTTP PUT | PUT `/list/{task_id}`; campo `description` = `body.text` (plain text) |
-| `Notificar Google Chat Atualizar` | HTTP POST | Envia ao GChat; body via `JSON.stringify(...)` para escapar `\n` |
-| `Notificar Google Chat Criar` | HTTP POST | Envia ao GChat; body via `JSON.stringify(...)` para escapar `\n` |
+| `Notificar Google Chat` | HTTP POST | Executa logo após `Montar Mensagem Google Chat`; envia `mensagem` ao GChat; body via `JSON.stringify(...)` para escapar `\n` |
 | `Preparar Resposta Final Atualizar` | Code | Retorna `{ supabase: true, clickup: true }` |
 | `Preparar Resposta Final Criar` | Code | Retorna `{ supabase: true, clickup: true }` |
 | `Retornar Confirmação Atualizar` | Respond to Webhook | Resposta com headers CORS |
@@ -136,9 +141,9 @@ Os arquivos JSON dos workflows não estão no repositório. A documentação aba
 
 ```
 Receber Publicação
-  └─► Montar Mensagem Google Chat ─► Verificar Release Existente ─► Release já existe?
-                                           ├─[true]─► Atualizar Release ─► ClickUp Atualizar ─► GChat Atualizar ─► Preparar Atualizar ─► Retornar Atualizar
-                                           └─[false]─► Criar Release    ─► ClickUp Criar     ─► GChat Criar     ─► Preparar Criar     ─► Retornar Criar
+  └─► Montar Mensagem Google Chat ─► Notificar Google Chat ─► Verificar Release Existente ─► Release já existe?
+                                           ├─[true]─► Atualizar Release ─► ClickUp Atualizar ─► Preparar Atualizar ─► Retornar Atualizar
+                                           └─[false]─► Criar Release    ─► ClickUp Criar     ─► Preparar Criar     ─► Retornar Criar
 ```
 
 ### Payload recebido pelo webhook
@@ -150,7 +155,8 @@ Receber Publicação
 | `content` | HTML gerado pelo frontend (vai para o Supabase) |
 | `text` | plain text do editor (vai para o ClickUp) |
 | `task_id` | ID da list no ClickUp |
-| `tasks` | array com dados das tasks (usado pelo nó de montagem do GChat) |
+| `tasks` | array com dados das tasks (usado só no fallback do nó de montagem do GChat) |
+| `mensagem_gchat` | texto final do comunicado, revisado/editado na aba "Comunicado por cliente (Google Chat)" |
 
 ---
 
