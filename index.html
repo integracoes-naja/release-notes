@@ -541,9 +541,12 @@ textarea:focus {
         <div class="select-wrapper">
           <select id="app-select" onchange="onAppChange()">
             <option value="">Selecione a aplicação...</option>
+            <!-- data-supabase="false": publica só no Google Chat (+ descrição no ClickUp), sem gravar no Supabase -->
             <option value="901318416890">Naja Core</option>
-            <option value="901318321791">C#</option>
-            <option value="901318416922">Web</option>
+            <option value="901318780002" data-supabase="false">Serviços Delphi</option>
+            <option value="901318321791" data-supabase="false">C#</option>
+            <option value="1400690000002908" data-supabase="false">Naja Core Web</option>
+            <option value="901318416922" data-supabase="false">Web (rails)</option>
           </select>
         </div>
       </div>
@@ -790,6 +793,27 @@ async function gerarReleaseNotes(force) {
 // Tarefas sem tag "c:" vão para o bloco "Liberações que envolvem todos os clientes".
 const BLOCO_TODOS = 'Liberações que envolvem todos os clientes';
 
+// Ordem dos módulos no comunicado: operacionais primeiro, depois administrativos.
+// Módulos fora da lista vêm em seguida, em ordem alfabética; "Geral" (sem módulo) por último.
+const ORDEM_MODULOS = [
+  'Agenda', 'Atendimento', 'Mapa de Atendimento', 'PEP', 'Laudo Médico', 'Centro Cirúrgico', 'Unidade de Internação',
+  'Faturamento', 'Financeiro', 'Estoque', 'Compras', 'CRM', 'Nota Fiscal', 'Naja BI'
+];
+
+function normalizarModulo(nome) {
+  return (nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+}
+
+function compararModulos(a, b) {
+  const ordem = ORDEM_MODULOS.map(normalizarModulo);
+  const pos = function(m) {
+    if (m === 'Geral') return ordem.length + 1;
+    const i = ordem.indexOf(normalizarModulo(m));
+    return i === -1 ? ordem.length : i;
+  };
+  return (pos(a) - pos(b)) || a.localeCompare(b, 'pt-BR');
+}
+
 function textoRnTarefa(task) {
   const base = (task.texto_rn || '').trim()
     || (task.titulo || task.name || '').replace(/^bug\s*[-–:]\s*/i, '').trim();
@@ -849,7 +873,7 @@ function montarMensagemChat(tasks, version) {
   clientesOrdenados.forEach(function(cliente) {
     texto += '\n\n*' + cliente + '*\n';
     const modulos = mapa[cliente];
-    Object.keys(modulos).sort(function(a, b) { return a.localeCompare(b, 'pt-BR'); }).forEach(function(modulo) {
+    Object.keys(modulos).sort(compararModulos).forEach(function(modulo) {
       const m = modulos[modulo];
       // Módulo em itálico + linha em branco; Melhorias sempre antes de Correções
       texto += '\n_' + modulo + '_\n\n';
@@ -921,6 +945,10 @@ async function publicar() {
   }
   const content = textToHtml(rawText);
   const version = document.getElementById('version-label').textContent;
+  const appSel  = document.getElementById('app-select');
+  const appOpt  = appSel.options[appSel.selectedIndex];
+  // Apps marcados com data-supabase="false" (Serviços Delphi, C#, Naja Core Web, Web rails) só são comunicados no Google Chat
+  const salvarSupabase = !(appOpt && appOpt.dataset.supabase === 'false');
 
   const btn = document.getElementById('btn-publicar');
   btn.classList.add('loading');
@@ -931,7 +959,7 @@ async function publicar() {
   document.getElementById('alert-icon').textContent = '⏳';
   document.getElementById('alert-msg').textContent = 'Publicando release notes...';
   document.getElementById('status-supabase').className = 'status-item';
-  document.getElementById('status-supabase').innerHTML = '<div class="status-dot"></div><span>Supabase — aguardando...</span>';
+  document.getElementById('status-supabase').innerHTML = '<div class="status-dot"></div><span>Supabase — ' + (salvarSupabase ? 'aguardando...' : 'não se aplica a esta aplicação') + '</span>';
   document.getElementById('status-movidesk').className = 'status-item';
   document.getElementById('status-movidesk').innerHTML = '<div class="status-dot"></div><span>ClickUp — aguardando...</span>';
   document.getElementById('status-gchat').className = 'status-item';
@@ -951,15 +979,16 @@ async function publicar() {
         text: rawText,
         task_id: document.getElementById('version-label').dataset.taskId,
         tasks: tasksData,
-        mensagem_gchat: mensagemChat
+        mensagem_gchat: mensagemChat,
+        salvar_supabase: salvarSupabase
       })
     });
     const data = await res.json();
-    setStatus('status-supabase', data.supabase !== false ? 'ok' : 'fail', 'Supabase');
+    if (salvarSupabase) setStatus('status-supabase', data.supabase !== false ? 'ok' : 'fail', 'Supabase');
     setStatus('status-movidesk', data.clickup  !== false ? 'ok' : 'fail', 'ClickUp');
     setStatus('status-gchat',   data.gchat    !== false ? 'ok' : 'fail', 'Google Chat');
 
-    const tudoOk = (data.supabase !== false) && (data.clickup !== false) && (data.gchat !== false);
+    const tudoOk = (!salvarSupabase || data.supabase !== false) && (data.clickup !== false) && (data.gchat !== false);
     document.getElementById('alert-publicacao').className = 'alert alert-success';
     document.getElementById('alert-icon').textContent = '✓';
     document.getElementById('alert-msg').textContent = tudoOk
@@ -967,7 +996,7 @@ async function publicar() {
       : 'Publicado com atenção — verifique os status abaixo.';
 
   } catch(e) {
-    setStatus('status-supabase', 'fail', 'Supabase');
+    if (salvarSupabase) setStatus('status-supabase', 'fail', 'Supabase');
     setStatus('status-movidesk', 'fail', 'ClickUp');
     setStatus('status-gchat',    'fail', 'Google Chat');
     mostrarAlerta('alert-editor', 'danger', 'Erro ao publicar. Verifique a conexão e tente novamente.');

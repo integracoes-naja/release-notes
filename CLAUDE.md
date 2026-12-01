@@ -32,7 +32,7 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 |---|---|---|
 | Header | L515–L524 | — |
 | **Card 1** — Seleção | L526–L561 | `card-select`, `app-select`, `version-select`, `btn-gerar` ("Carregar release notes"), `spinner-versoes`, `spinner-gerar`, `alert-select` |
-| Opções de app (ClickUp lists) | L537–L539 | values: `901318416890` (Naja Core), `901318321791` (C#), `901318416922` (Web) |
+| Opções de app (pastas do ClickUp; o webhook de versões lista as lists da pasta) | L544–L549 | values: `901318416890` (Naja Core), `901318780002` (Serviços Delphi), `901318321791` (C#), `1400690000002908` (Naja Core Web), `901318416922` (Web (rails)). Opções com `data-supabase="false"` (Serviços Delphi, C#, Naja Core Web, Web (rails)) não gravam no Supabase — só Google Chat + descrição no ClickUp |
 | **Card 2** — Editor | L561–L618 | `card-editor`, `version-label`, `char-count`, `btn-publicar`, `spinner-publicar`, `alert-editor` |
 | Abas do editor | L574–L577 | tab "Texto do release notes" / "Comunicado por cliente (Google Chat)" |
 | Preview iframe | L594–L597 | `html-preview`, `preview-placeholder`, `preview-frame` |
@@ -55,10 +55,11 @@ Arquivo versionado: `index.html` (frontend). Os workflows n8n são gerenciados d
 | `trocarAba(aba, event)` | L697–L702 | Alterna entre as abas do editor |
 | `gerarReleaseNotes(force)` | L703–L754 | Chama `WEBHOOK_GERAR` com `{task_id, version, force}`. `force=false` (btn-gerar, card 1): n8n devolve o texto já salvo na descrição da lista (`existing: true`) ou gera um novo. `force=true` (`btn-forcar` "Gerar novo texto", no `action-row` do card 2, pede confirmação se o editor tem texto): sempre gera novo. Preenche editor/preview; chama `gerarEncaminhamentos()` |
 | `montarMensagemChat(tasks, version)` + helpers `textoRnTarefa`, `classificacaoTarefa`, const `BLOCO_TODOS` | após `gerarReleaseNotes` | Monta a mensagem do Google Chat em formato sóbrio (sem linhas divisórias; emojis só em 🟢 Melhorias / 🔴 Correções): cabeçalho `*Release Notes X*`, data, resumo; depois `*CLIENTE*` (tag `c:`) → `_Módulo_` + linha em branco → `🟢 *Melhorias:*` (sempre primeiro) / `🔴 *Correções:*` → itens `•`. Cada item = `texto_rn` da tarefa (fallback: título), sem link. Tarefas sem tag `c:` vão no bloco "Liberações que envolvem todos os clientes", que aparece por último |
+| `ORDEM_MODULOS` / `normalizarModulo` / `compararModulos` | junto a `BLOCO_TODOS` | Ordem fixa dos módulos no comunicado (operacionais → administrativos: Agenda, Atendimento, Mapa de Atendimento, PEP, Laudo Médico, Centro Cirúrgico, Unidade de Internação, Faturamento, Financeiro, Estoque, Compras, CRM, Nota Fiscal, Naja BI). Comparação ignora acento/maiúsculas; módulos fora da lista vêm depois em ordem alfabética e "Geral" por último |
 | `gerarEncaminhamentos(tasks, version)` | idem | Preenche `chat-editor` com `montarMensagemChat` e atualiza a prévia |
 | `restaurarMensagemChat()` | idem | Descarta edições (com confirmação) e remonta a mensagem |
 | `chatToHtml(text)` / `syncChatPreview()` / `setChatViewMode(mode)` | idem | Prévia com a formatação do GChat (`*negrito*`, `_itálico_`, `~tachado~`, código, links `<url\|texto>`) e alternância prévia/edição |
-| `publicar()` | L801–L860 | Chama `WEBHOOK_PUBLICAR`; envia `content` (HTML para Supabase), `text` (plain text para ClickUp) e `mensagem_gchat` (texto do `chat-editor`); bloqueia se o comunicado estiver vazio; atualiza status indicators |
+| `publicar()` | L801–L860 | Chama `WEBHOOK_PUBLICAR`; envia `content` (HTML para Supabase), `text` (plain text para ClickUp), `mensagem_gchat` (texto do `chat-editor`) e `salvar_supabase` (false quando a opção do `app-select` tem `data-supabase="false"`; nesse caso o status Supabase mostra "não se aplica"); bloqueia se o comunicado estiver vazio; atualiza status indicators |
 | `salvarRascunho()` | ver `index.html` (antes de `setStatus`) | Botão `btn-rascunho` (card 2): POST em `WEBHOOK_RASCUNHO` `{task_id, version, text}`; grava só na descrição da list do ClickUp, sem Supabase/GChat |
 | `inserirImagens(files)` / `inserirNoEditor(trecho)` | antes de `setStatus` | Upload de imagens (botão `btn-imagem`, Ctrl+V no documento, drag-and-drop em `#tab-rn`) para `WEBHOOK_IMAGEM` (FormData, campo `file`, resposta `{url}`); insere `![alt](url)` no cursor. Limite 5 MB; png/jpeg/gif/webp |
 | `setStatus(id, state, label)` | L861–L866 | Atualiza visual do status (ok/fail/loading) |
@@ -93,6 +94,7 @@ Receber Solicitação ─► Buscar Tasks no Clickup ─► Formatar Dados e Pro
 - `Buscar Lista no Clickup`: GET `/list/{task_id}`; `content` = descrição da list (continueOnFail).
 - `Já existe texto salvo?`: true se `body.force !== true` e `content` não vazio.
 - O nó Claude lê o body de `$('Formatar Dados e Prompt')` (não mais de `$json`).
+- `Formatar Dados e Prompt` define `ORDEM_MODULOS` (mesma lista do frontend), ordena `formatted` por módulo nessa ordem e inclui no prompt a regra "Ordene os modulos EXATAMENTE nesta ordem…" (módulos fora da lista depois, em ordem alfabética). Ao mudar a ordem, alterar nos dois lugares (n8n e `index.html`).
 - `Formatar Dados e Prompt` devolve em cada task: `id`, `url` (link ClickUp), `titulo`, `classificacao`, `modulo`, `plataforma`, `texto_rn`, `descricao`, `tags` — o frontend usa `texto_rn` no comunicado do GChat (`url` não é usado atualmente).
 - Modelo: `claude-haiku-5-5` (const `modelo` em `Formatar Dados e Prompt`), `max_tokens: 16000`. Haiku 5.5 tem thinking adaptativo ligado por padrão, então `Extrair Texto Gerado` concatena só os blocos `type === 'text'` (não usa `content[0]`) e lança erro se `stop_reason` for `refusal` ou `max_tokens`.
 
@@ -132,6 +134,10 @@ Os arquivos JSON dos workflows não estão no repositório. A documentação aba
 | `Atualizar Descrição no ClickUp Atualizar` | HTTP PUT | PUT `/list/{task_id}`; campo `content` = `body.text` (plain text) |
 | `Atualizar Descrição no ClickUp Criar` | HTTP PUT | PUT `/list/{task_id}`; campo `description` = `body.text` (plain text) |
 | `Notificar Google Chat` | HTTP POST | Executa logo após `Montar Mensagem Google Chat`; envia `mensagem` ao GChat; body via `JSON.stringify(...)` para escapar `\n` |
+| `Salvar no Supabase?` | IF | true se `body.salvar_supabase !== false` → segue para o Supabase; false → ramo "Só Chat" |
+| `Atualizar Descrição no ClickUp Só Chat` | HTTP PUT | Igual aos outros PUT do ClickUp, no ramo sem Supabase |
+| `Preparar Resposta Final Só Chat` | Code | Retorna `{ supabase: null, clickup: true, gchat: true }` |
+| `Retornar Confirmação Só Chat` | Respond to Webhook | Resposta com headers CORS |
 | `Preparar Resposta Final Atualizar` | Code | Retorna `{ supabase: true, clickup: true }` |
 | `Preparar Resposta Final Criar` | Code | Retorna `{ supabase: true, clickup: true }` |
 | `Retornar Confirmação Atualizar` | Respond to Webhook | Resposta com headers CORS |
@@ -141,7 +147,9 @@ Os arquivos JSON dos workflows não estão no repositório. A documentação aba
 
 ```
 Receber Publicação
-  └─► Montar Mensagem Google Chat ─► Notificar Google Chat ─► Verificar Release Existente ─► Release já existe?
+  └─► Montar Mensagem Google Chat ─► Notificar Google Chat ─► Salvar no Supabase?
+                                           ├─[false]─► ClickUp Só Chat ─► Preparar Só Chat ─► Retornar Só Chat
+                                           └─[true]─► Verificar Release Existente ─► Release já existe?
                                            ├─[true]─► Atualizar Release ─► ClickUp Atualizar ─► Preparar Atualizar ─► Retornar Atualizar
                                            └─[false]─► Criar Release    ─► ClickUp Criar     ─► Preparar Criar     ─► Retornar Criar
 ```
@@ -157,6 +165,7 @@ Receber Publicação
 | `task_id` | ID da list no ClickUp |
 | `tasks` | array com dados das tasks (usado só no fallback do nó de montagem do GChat) |
 | `mensagem_gchat` | texto final do comunicado, revisado/editado na aba "Comunicado por cliente (Google Chat)" |
+| `salvar_supabase` | `false` para Serviços Delphi, C#, Naja Core Web e Web (rails) (pula o Supabase); `true` só para Naja Core |
 
 ---
 
@@ -165,6 +174,6 @@ Receber Publicação
 Indique o que quer mudar e onde. Exemplos:
 
 - "alterar cor de destaque" → CSS Variables, `index.html:L11`
-- "adicionar nova aplicação no select" → `index.html:L537–L539`
+- "adicionar nova aplicação no select" → `index.html:L544–L549` (usar o ID da pasta do ClickUp; `data-supabase="false"` se não deve ir para o Supabase)
 - "mudar URL do webhook de publicar" → `index.html:L646`
 - "mudar comportamento do botão publicar" → `index.html:L801–L860` (função `publicar()`)
